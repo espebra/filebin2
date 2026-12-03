@@ -88,6 +88,10 @@ type HTTP struct {
 	clientUploadSuccesses      []ds.ClientUploadSuccess
 	clientUploadSuccessesMutex sync.Mutex
 
+	// Uploads currently being handled, shown on the admin page of uploads
+	// in progress.
+	activeUploads activeUploads
+
 	// Stop channel for graceful shutdown of background goroutines
 	stopChan chan struct{}
 
@@ -289,6 +293,7 @@ func (h *HTTP) initAdminRoutes() {
 	h.adminRouter.HandleFunc("/admin/file/{sha256:[0-9a-z]+}/delete", h.log(h.auth(h.deleteFileContent))).Methods("POST")
 	h.adminRouter.HandleFunc("/admin/recent/uploads.txt", h.auth(h.viewAdminRecentUploadsText)).Methods(http.MethodHead, http.MethodGet)
 	h.adminRouter.HandleFunc("/admin/recent/uploads", h.auth(h.viewAdminRecentUploads)).Methods(http.MethodHead, http.MethodGet)
+	h.adminRouter.HandleFunc("/admin/uploads", h.auth(h.viewAdminUploadsInProgress)).Methods(http.MethodHead, http.MethodGet)
 	h.adminRouter.HandleFunc("/admin/telemetry/upload-failures", h.auth(h.viewAdminClientUploadFailures)).Methods(http.MethodHead, http.MethodGet)
 	h.adminRouter.HandleFunc("/admin/telemetry/upload-successes", h.auth(h.viewAdminClientUploadSuccesses)).Methods(http.MethodHead, http.MethodGet)
 	h.adminRouter.HandleFunc("/admin/search", h.auth(h.redirectAdminSearch)).Methods(http.MethodHead, http.MethodGet)
