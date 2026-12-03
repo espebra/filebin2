@@ -17,6 +17,12 @@
     <div class="text-right">
         <ul class="navbar-nav">
 	    {{ if eq .Page "bin" }}
+                {{ if and (not (isApproved .Bin)) (gt (len .Files) 0) }}
+                    <!-- Hidden unless the browser has access to the admin endpoints, see showApproveIfAdmin() -->
+                    <li class="nav-item d-none" id="binApproveNav" data-bin="{{ .Bin.Id }}">
+                        <a class="nav-link text-success" href="#" id="binApproveLink">Approve</a>
+                    </li>
+                {{ end }}
                 <li class="nav-item">
                     <a class="nav-link text-danger" href="#" data-bs-toggle="modal" data-bs-target="#modalTakedown">Takedown</a>
                 </li>

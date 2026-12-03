@@ -283,3 +283,40 @@ func TestApprovalAndCookieGatesCombined(t *testing.T) {
 		t.Errorf("Expected download to give %d, got %d. Body: %s", http.StatusFound, rr.Code, rr.Body.String())
 	}
 }
+
+// The approve link is rendered (hidden) on the bin page while the bin is
+// pending approval, and is gone once the bin is approved.
+func TestBinPageApproveLink(t *testing.T) {
+	h := setupGatedHandler(t, true, false)
+
+	bin := "approvelinkbin"
+	gatedUpload(t, h, bin, "file.txt", "approve link content")
+
+	binPage := func() string {
+		req := httptest.NewRequest(http.MethodGet, "/"+bin, nil)
+		req.Header.Set("Accept", "text/html")
+		rr := httptest.NewRecorder()
+		h.router.ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("Expected bin page to give %d, got %d. Body: %s", http.StatusOK, rr.Code, rr.Body.String())
+		}
+		return rr.Body.String()
+	}
+
+	marker := `<li class="nav-item d-none" id="binApproveNav" data-bin="` + bin + `">`
+	if body := binPage(); !strings.Contains(body, marker) {
+		t.Errorf("Expected the bin page of an unapproved bin to contain the hidden approve link")
+	}
+
+	req := httptest.NewRequest(http.MethodPut, "/admin/approve/"+bin, nil)
+	req.Header.Set("Authorization", basicAuth(testAdminUser, testAdminPass))
+	rr := httptest.NewRecorder()
+	h.adminRouter.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("Expected approval to give %d, got %d. Body: %s", http.StatusOK, rr.Code, rr.Body.String())
+	}
+
+	if body := binPage(); strings.Contains(body, "binApproveNav") {
+		t.Errorf("Expected the bin page of an approved bin to not contain the approve link")
+	}
+}

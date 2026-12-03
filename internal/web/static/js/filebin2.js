@@ -766,3 +766,52 @@ function approveBin (bin, messageBoxID) {
 
     xhr.send();
 };
+
+// Show the approve link on the bin page if the browser has access to the
+// admin endpoints. This is only the case when the admin listener is published
+// on the same origin as the public listener by a reverse proxy that takes care
+// of the authentication. The approval itself is authorized by the admin
+// endpoint, so the probe below is only used to decide if the link is shown.
+function showApproveIfAdmin () {
+    var nav = document.getElementById("binApproveNav");
+    if (!nav) {
+        return;
+    }
+    var bin = nav.dataset.bin;
+    var link = document.getElementById("binApproveLink");
+
+    // Do not follow redirects, as these typically lead to a login page
+    fetch("/admin/bin/" + bin, {
+        method: "HEAD",
+        redirect: "manual",
+        credentials: "same-origin"
+    }).then(function (response) {
+        if (response.status === 200) {
+            nav.classList.remove("d-none");
+        }
+    }).catch(function () {
+        // No access to the admin endpoints, keep the link hidden
+    });
+
+    link.addEventListener("click", function (e) {
+        e.preventDefault();
+        link.textContent = "Approving ...";
+        fetch("/admin/approve/" + bin, {
+            method: "PUT",
+            redirect: "manual",
+            credentials: "same-origin"
+        }).then(function (response) {
+            if (response.status === 200) {
+                window.location.reload();
+            } else {
+                link.textContent = "Approve failed (" + response.status + ")";
+                link.className = "nav-link text-danger";
+            }
+        }).catch(function () {
+            link.textContent = "Approve failed";
+            link.className = "nav-link text-danger";
+        });
+    });
+}
+
+document.addEventListener("DOMContentLoaded", showApproveIfAdmin);
