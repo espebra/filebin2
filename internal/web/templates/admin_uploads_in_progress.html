@@ -1,0 +1,76 @@
+{{ define "admin_uploads_in_progress" }}<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+        <link rel="icon" href="/static/img/favicon.png">
+        <link rel="stylesheet" href="/static/css/bootstrap.min.css"/>
+        <link rel="stylesheet" href="/static/css/fontawesome.all.min.css"/>
+        <link rel="stylesheet" href="/static/css/custom.css"/>
+        <script src="/static/js/sorttable.js"></script>
+        <title>Filebin | Uploads in progress</title>
+    </head>
+    <body class="container-fluid">
+        <a id="top"></a>
+
+        {{template "admin_bar" .}}
+
+        <h1>Uploads in progress</h1>
+        <p class="text-muted">{{ len .Uploads }} uploads in progress, {{ .Readable }} in total. The completion is the share of the request body received from the client, and the average rate is the bytes received per second since the upload started. After that, the upload is inspected, stored in S3 and finalized.</p>
+
+        {{ if eq (len .Uploads) 0 }}
+            <div class="alert alert-info">No uploads in progress.</div>
+        {{ else }}
+            <table class="table sortable table-sm">
+                <tr>
+                    <th>Started</th>
+                    <th>IP</th>
+                    <th>Bin</th>
+                    <th>Filename</th>
+                    <th>Total size</th>
+                    <th>Received</th>
+                    <th>Completion</th>
+                    <th>Average rate</th>
+                    <th>Status</th>
+                    <th>Workspace</th>
+                    <th>Temporary file</th>
+                    <th>Request id</th>
+                    <th>User agent</th>
+                </tr>
+                {{ range .Uploads }}
+                    <tr>
+                        <td sorttable_customkey="{{ .DurationSeconds }}">{{ .DurationReadable }} ago</td>
+                        <td><a href="/admin/ip/{{ .IP }}">{{ .IP }}</a></td>
+                        <td><a href="/admin/bin/{{ .Bin }}">{{ .Bin }}</a></td>
+                        <td><small>{{ .Filename }}</small></td>
+                        <td sorttable_customkey="{{ .TotalBytes }}">{{ .TotalBytesReadable }}</td>
+                        <td sorttable_customkey="{{ .ReceivedBytes }}">{{ .ReceivedBytesReadable }}</td>
+                        <td sorttable_customkey="{{ .Percent }}" style="min-width: 10em">
+                            <div class="progress" role="progressbar" aria-valuenow="{{ .Percent }}" aria-valuemin="0" aria-valuemax="100">
+                                <div class="progress-bar" style="width: {{ .PercentReadable }}">{{ .PercentReadable }}</div>
+                            </div>
+                        </td>
+                        <td sorttable_customkey="{{ .BytesPerSecond }}">{{ .RateReadable }}</td>
+                        <td>
+                            {{ if eq .Status "receiving" }}
+                                <span class="badge bg-primary">{{ .Status }}</span>
+                            {{ else if eq .Status "storing" }}
+                                <span class="badge bg-info text-dark">{{ .Status }}</span>
+                            {{ else }}
+                                <span class="badge bg-secondary">{{ .Status }}</span>
+                            {{ end }}
+                        </td>
+                        <td>{{ if .Workspace }}<small><code>{{ .Workspace }}</code></small>{{ else }}<span class="text-muted">—</span>{{ end }}</td>
+                        <td>{{ if .TempFile }}<small><code>{{ .TempFile }}</code></small>{{ else }}<span class="text-muted">—</span>{{ end }}</td>
+                        <td>{{ if .RequestID }}<small><code>{{ .RequestID }}</code></small>{{ else }}<span class="text-muted">—</span>{{ end }}</td>
+                        <td><small>{{ .UserAgent }}</small></td>
+                    </tr>
+                {{ end }}
+            </table>
+        {{ end }}
+
+        <script src="/static/js/popper.min.js"></script>
+        <script src="/static/js/bootstrap.min.js"></script>
+    </body>
+</html>
+{{ end }}

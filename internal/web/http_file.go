@@ -190,6 +190,10 @@ func (h *HTTP) uploadFile(w http.ResponseWriter, r *http.Request) error {
 	}
 	// TODO: Input validation on content-length. Between min:max.
 
+	// Show the upload on the admin page of uploads in progress.
+	progress, untrack := h.trackUpload(r, inputBin, inputFilename, inputBytes)
+	defer untrack()
+
 	// Reject file names with a blocked extension.
 	if err := h.checkFileExtension(inputFilename); err != nil {
 		return err
@@ -217,7 +221,8 @@ func (h *HTTP) uploadFile(w http.ResponseWriter, r *http.Request) error {
 	// calculated during this write so the content is only read from the
 	// client once.
 	digest := newContentDigest()
-	fp, err := h.bufferUpload(r, digest, inputBytes, t0)
+	progress.setStatus(uploadStatusReceiving)
+	fp, err := h.bufferUpload(r, digest, progress, inputBytes, t0)
 	if err != nil {
 		return err
 	}
@@ -228,6 +233,8 @@ func (h *HTTP) uploadFile(w http.ResponseWriter, r *http.Request) error {
 	nBytes := int64(inputBytes)
 
 	t2 := time.Now()
+
+	progress.setStatus(uploadStatusInspecting)
 
 	// Verify the checksums against the ones the client provided, if any.
 	if err := verifyChecksums(r, digest); err != nil {
@@ -290,6 +297,7 @@ func (h *HTTP) uploadFile(w http.ResponseWriter, r *http.Request) error {
 	// Step 6: Ask the pre-upload hook, if one is configured, whether to
 	// accept the upload. Nothing has been stored yet, so a rejection leaves
 	// no trace apart from the bin itself.
+	progress.setStatus(uploadStatusPreHook)
 	preHookDuration, err := h.runPreUploadHook(r.Context(), file, requestID(r))
 	if err != nil {
 		return err
@@ -317,6 +325,7 @@ func (h *HTTP) uploadFile(w http.ResponseWriter, r *http.Request) error {
 	t3 := time.Now()
 
 	// Upload the content to S3 unless it is already there.
+	progress.setStatus(uploadStatusStoring)
 	if !skipS3Upload {
 		if err := h.storeContent(file.SHA256, fp, nBytes, 3); err != nil {
 			return &httpError{status: http.StatusInternalServerError, message: "Failed to store the object in S3, please try again later", err: err}
@@ -335,6 +344,7 @@ func (h *HTTP) uploadFile(w http.ResponseWriter, r *http.Request) error {
 	// authoritative. The file reference is created before the lock is
 	// released, which prevents the lurker from claiming the content
 	// afterwards.
+	progress.setStatus(uploadStatusFinalizing)
 	unlockContent, err := h.dao.FileContent().LockContent(file.SHA256)
 	if err != nil {
 		return &httpError{status: http.StatusServiceUnavailable, message: "Failed to store the object, please try again later", err: err}
@@ -418,6 +428,7 @@ func (h *HTTP) uploadFile(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	// Notify the post-upload hook, if one is configured.
+	progress.setStatus(uploadStatusPostHook)
 	postHookDuration := h.runPostUploadHook(r.Context(), file, requestID(r))
 
 	// Respond with the bin and file as JSON.
@@ -565,22 +576,24 @@ func (h *HTTP) checkStorageLimit() error {
 // bufferUpload writes the request body to a temporary file in the workspace
 // while feeding it through the digest, so the checksums are calculated
 // during the initial write to reduce disk IOPS. The body must be exactly
-// expectedBytes long and not empty. On success the caller owns the returned
+// expectedBytes long and not empty. The temporary file and the bytes
+// received are reported to progress. On success the caller owns the returned
 // file and must close and remove it. The file offset is at the end of the
 // content when returned.
-func (h *HTTP) bufferUpload(r *http.Request, digest *contentDigest, expectedBytes uint64, started time.Time) (*os.File, error) {
+func (h *HTTP) bufferUpload(r *http.Request, digest *contentDigest, progress *activeUpload, expectedBytes uint64, started time.Time) (*os.File, error) {
 	// Add timestamp to the temporary file to make it easy to see when
 	// an upload was started.
 	fp, err := h.workspace.CreateTempFile(expectedBytes, fmt.Sprintf("filebin-%s-", started.Format("20060102-150405")))
 	if err != nil {
 		return nil, fmt.Errorf("create temporary upload file: %w", err)
 	}
+	progress.setTempFile(fp.Name())
 	discard := func() {
 		_ = fp.Close()
 		_ = os.Remove(fp.Name())
 	}
 
-	nBytes, err := io.Copy(io.MultiWriter(fp, digest.Writer()), r.Body)
+	nBytes, err := io.Copy(io.MultiWriter(fp, digest.Writer(), progress), r.Body)
 	if err != nil {
 		discard()
 		err = fmt.Errorf("upload aborted at %s of %s, started %s: %w", humanize.Bytes(uint64(nBytes)), humanize.Bytes(expectedBytes), humanize.Time(started), err)
