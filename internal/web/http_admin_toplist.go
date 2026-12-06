@@ -141,12 +141,17 @@ func parseLimit(r *http.Request, def int) int {
 // section, keeping the query string, so that old links keep working.
 func (h *HTTP) redirectAdminTopList(s adminTopListSection) func(http.ResponseWriter, *http.Request) {
 	return func(w http.ResponseWriter, r *http.Request) {
-		target := s.path + "/" + s.lists[0].Sort
-		if r.URL.RawQuery != "" {
-			target += "?" + r.URL.RawQuery
-		}
-		http.Redirect(w, r, target, http.StatusFound)
+		redirectKeepingQuery(w, r, s.path+"/"+s.lists[0].Sort)
 	}
+}
+
+// redirectKeepingQuery redirects to the target path with the query string
+// of the request.
+func redirectKeepingQuery(w http.ResponseWriter, r *http.Request, target string) {
+	if r.URL.RawQuery != "" {
+		target += "?" + r.URL.RawQuery
+	}
+	http.Redirect(w, r, target, http.StatusFound)
 }
 
 func (h *HTTP) viewAdminTopList(s adminTopListSection) func(http.ResponseWriter, *http.Request) {

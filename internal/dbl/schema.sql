@@ -107,3 +107,37 @@ ALTER TABLE file_content ADD COLUMN IF NOT EXISTS phash VARCHAR(16);
 -- sha1 is empty for content uploaded before it was calculated. It is filled in
 -- the next time the same content is uploaded.
 ALTER TABLE file_content ADD COLUMN IF NOT EXISTS sha1 VARCHAR(128) NOT NULL DEFAULT '';
+
+-- Bans of whole networks. A ban covers either an address range or an
+-- autonomous system, and rejects requests from every client within it.
+CREATE TABLE IF NOT EXISTS network_ban (
+	id		BIGSERIAL NOT NULL PRIMARY KEY,
+	network		CIDR UNIQUE,
+	asn		INT UNIQUE,
+	banned_at	TIMESTAMP NOT NULL,
+	banned_by	VARCHAR(64) NOT NULL,
+	CHECK ((network IS NULL) <> (asn IS NULL))
+);
+
+-- Hourly upload totals of each client IP address, kept for the outlier
+-- pages. Counting the uploads of a long time window from the file table is
+-- too slow on a large table, so the lurker adds the totals of each hour
+-- once it has ended. upload_stats_hour records the hours that are added.
+CREATE TABLE IF NOT EXISTS upload_stats (
+	hour		TIMESTAMP NOT NULL,
+	ip		VARCHAR(128) NOT NULL,
+	network		VARCHAR(64) NOT NULL,
+	asn		INT NOT NULL,
+	asn_organization VARCHAR(128) NOT NULL,
+	country		VARCHAR(64) NOT NULL,
+	files		BIGINT NOT NULL,
+	bins		BIGINT NOT NULL,
+	bytes		BIGINT NOT NULL,
+	last_upload_at	TIMESTAMP NOT NULL,
+	PRIMARY KEY (hour, ip)
+);
+
+CREATE TABLE IF NOT EXISTS upload_stats_hour (
+	hour		TIMESTAMP NOT NULL PRIMARY KEY,
+	aggregated_at	TIMESTAMP NOT NULL
+);

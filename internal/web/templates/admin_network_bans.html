@@ -1,0 +1,71 @@
+{{ define "admin_network_bans" }}<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+        <link rel="icon" href="/static/img/favicon.png">
+        <link rel="stylesheet" href="/static/css/bootstrap.min.css"/>
+        <link rel="stylesheet" href="/static/css/fontawesome.all.min.css"/>
+        <link rel="stylesheet" href="/static/css/custom.css"/>
+        <script src="/static/js/sorttable.js"></script>
+        <title>Filebin | Network bans</title>
+    </head>
+    <body class="container-fluid">
+        {{template "admin_bar" .}}
+
+        <h1>Network bans</h1>
+        <p class="text-muted">Requests from every client in a banned address range or autonomous system are rejected. Bans of single IP addresses are listed under <a href="/admin/clients/banned">Top clients</a>.</p>
+
+        <div class="row mb-4">
+            <div class="col-md-6">
+                <form method="POST" action="/admin/network-bans" class="row g-2" onsubmit="return confirm('Ban every client in ' + this.network.value + '?')">
+                    <div class="col-auto">
+                        <input type="text" class="form-control" name="network" placeholder="192.0.2.0/24" required>
+                    </div>
+                    <div class="col-auto">
+                        <button type="submit" class="btn btn-danger"><i class="fas fa-fw fa-ban"></i> Ban network</button>
+                    </div>
+                </form>
+            </div>
+            <div class="col-md-6">
+                <form method="POST" action="/admin/network-bans" class="row g-2" onsubmit="return confirm('Ban every client in AS' + this.asn.value.replace(/^AS/i, '') + '?')">
+                    <div class="col-auto">
+                        <input type="text" class="form-control" name="asn" placeholder="AS64496" required>
+                    </div>
+                    <div class="col-auto">
+                        <button type="submit" class="btn btn-danger"><i class="fas fa-fw fa-ban"></i> Ban ASN</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        {{ if not .Bans }}
+            <p>No networks are currently banned.</p>
+        {{ else }}
+        <table class="table table-sm sortable">
+            <tr>
+                <th>Banned</th>
+                <th>Banned at</th>
+                <th>Banned by</th>
+                <th class="sorttable_nosort"></th>
+            </tr>
+            {{ range .Bans }}
+            <tr>
+                <td><code>{{ .Target }}</code></td>
+                <td sorttable_customkey="{{ .BannedAt }}">{{ .BannedAtRelative }} ({{ .BannedAt.Format "2006-01-02 15:04:05 UTC" }})</td>
+                <td>{{ if .BannedBy }}<a href="/admin/ip/{{ .BannedBy }}">{{ .BannedBy }}</a>{{ end }}</td>
+                <td>
+                    <form method="POST" action="/admin/network-bans/{{ .ID }}/unban" onsubmit="return confirm('Unban {{ .Target }}?')">
+                        <button type="submit" class="btn btn-sm btn-outline-success"><i class="fas fa-fw fa-user-check"></i> Unban</button>
+                    </form>
+                </td>
+            </tr>
+            {{ end }}
+        </table>
+        {{ end }}
+
+        <script src="/static/js/popper.min.js"></script>
+        <script src="/static/js/bootstrap.min.js"></script>
+    </body>
+</html>
+{{ end }}

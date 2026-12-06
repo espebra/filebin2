@@ -52,6 +52,8 @@ type DAO struct {
 	metricsDao     *MetricsDao
 	transactionDao *TransactionDao
 	clientDao      *ClientDao
+	networkBanDao  *NetworkBanDao
+	outlierDao     *OutlierDao
 }
 
 type DBConfig struct {
@@ -161,6 +163,8 @@ func Init(cfg DBConfig) (DAO, error) {
 	dao.metricsDao = &MetricsDao{db: db}
 	dao.transactionDao = &TransactionDao{db: asyncDB}
 	dao.clientDao = &ClientDao{db: db, asyncDB: asyncDB}
+	dao.networkBanDao = &NetworkBanDao{db: db}
+	dao.outlierDao = &OutlierDao{db: db}
 
 	// Create schema if it doesn't exist
 	if err := dao.CreateSchema(); err != nil {
@@ -198,7 +202,10 @@ func (dao DAO) ResetDB() error {
 		"DELETE FROM file_content",
 		"DELETE FROM bin",
 		"DELETE FROM client",
-		"DELETE FROM transaction"}
+		"DELETE FROM transaction",
+		"DELETE FROM network_ban",
+		"DELETE FROM upload_stats",
+		"DELETE FROM upload_stats_hour"}
 
 	for _, s := range sqlStatements {
 		if _, err := dao.db.Exec(s); err != nil {
@@ -233,6 +240,14 @@ func (dao DAO) Client() *ClientDao {
 	return dao.clientDao
 }
 
+func (dao DAO) NetworkBan() *NetworkBanDao {
+	return dao.networkBanDao
+}
+
+func (dao DAO) Outlier() *OutlierDao {
+	return dao.outlierDao
+}
+
 func (dao DAO) Status() bool {
 	if err := dao.db.Ping(); err != nil {
 		slog.Warn("database status check failed", "error", err)
@@ -254,4 +269,6 @@ func (dao *DAO) SetMetrics(m DBMetricsObserver) {
 	dao.metricsDao.metrics = m
 	dao.transactionDao.metrics = m
 	dao.clientDao.metrics = m
+	dao.networkBanDao.metrics = m
+	dao.outlierDao.metrics = m
 }
