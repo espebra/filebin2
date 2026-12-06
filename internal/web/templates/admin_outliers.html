@@ -1,0 +1,213 @@
+{{ define "admin_outliers" }}<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+        <link rel="icon" href="/static/img/favicon.png">
+        <link rel="stylesheet" href="/static/css/bootstrap.min.css"/>
+        <link rel="stylesheet" href="/static/css/fontawesome.all.min.css"/>
+        <link rel="stylesheet" href="/static/css/custom.css"/>
+        <script src="/static/js/sorttable.js"></script>
+        <title>Filebin | Outliers</title>
+    </head>
+    <body class="container-fluid">
+        {{template "admin_bar" .}}
+
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h1>Outliers</h1>
+            <div>
+                <label for="windowSelect" class="form-label me-2">Window:</label>
+                <select id="windowSelect" class="form-select form-select-sm d-inline-block w-auto me-3" onchange="window.location.href='/admin/outliers/{{ .View.Key }}?limit={{ .Limit }}&window=' + encodeURIComponent(this.value)">
+                    {{ range .Windows }}
+                    <option value="{{ .Key }}"{{ if eq .Key $.Window.Key }} selected{{ end }}{{ if not ($.View.Allows .) }} disabled{{ end }}>{{ .Title }}</option>
+                    {{ end }}
+                </select>
+                <label for="limitSelect" class="form-label me-2">Limit:</label>
+                <select id="limitSelect" class="form-select form-select-sm d-inline-block w-auto" onchange="window.location.href='/admin/outliers/{{ .View.Key }}?window={{ .Window.Key }}&limit=' + encodeURIComponent(this.value)">
+                    <option value="25" {{ if eq .Limit 25 }}selected{{ end }}>25</option>
+                    <option value="50" {{ if eq .Limit 50 }}selected{{ end }}>50</option>
+                    <option value="100" {{ if eq .Limit 100 }}selected{{ end }}>100</option>
+                    <option value="200" {{ if eq .Limit 200 }}selected{{ end }}>200</option>
+                    <option value="500" {{ if eq .Limit 500 }}selected{{ end }}>500</option>
+                </select>
+            </div>
+        </div>
+
+        <nav class="navbar navbar-expand-lg bg-light">
+          <div class="container-fluid">
+            <div class="navbar-nav">
+              {{ range .Views }}
+              <a class="nav-link" href="/admin/outliers/{{ .Key }}?window={{ $.Window.Key }}&limit={{ $.Limit }}"><span class="btn {{ if eq .Key $.View.Key }}btn-primary{{ else }}btn-outline-primary{{ end }}">{{ .Title }}</span></a>
+              {{ end }}
+            </div>
+          </div>
+        </nav>
+
+        <h2 class="mt-3">{{ .View.Title }} <small class="text-muted">{{ .Window.Title }}</small></h2>
+        <p class="text-muted">{{ .View.Description }} Counted from {{ .Since.Format "2006-01-02 15:04:05 UTC" }}.</p>
+
+        {{ if eq .View.Kind "uploads" }}
+            {{ if .Uploads.CountedFrom.After .Since }}
+            <div class="alert alert-info">
+                <i class="fas fa-fw fa-info-circle"></i> The hourly upload totals only go back to {{ .Uploads.CountedFrom.Format "2006-01-02 15:04:05 UTC" }}, so the uploads before that are not counted. The totals cover the last 7 days once the lurker has been running for a week.
+            </div>
+            {{ end }}
+            {{ if not .Uploads.UncountedFrom.IsZero }}
+            <div class="alert alert-warning">
+                <i class="fas fa-fw fa-exclamation-triangle"></i> The hourly upload totals are behind, so the uploads from {{ .Uploads.UncountedFrom.Format "2006-01-02 15:04:05 UTC" }} to {{ .Uploads.UncountedTo.Format "2006-01-02 15:04:05 UTC" }} are not counted. The lurker adds the missing hours as it catches up.
+            </div>
+            {{ end }}
+            {{ with .Uploads }}
+            <table class="table table-sm w-auto">
+                <tr><th>Uploaded</th><td>{{ .BytesReadable }} in {{ .Files }} files</td></tr>
+                <tr><th>Uploaders</th><td>{{ .GroupCount }}</td></tr>
+                <tr><th>Median per uploader</th><td>{{ .MedianBytesReadable }}</td></tr>
+                <tr><th>Top 10 uploaders</th><td>{{ printf "%.1f" .TopTenShareOfBytes }}% of the bytes</td></tr>
+            </table>
+            {{ end }}
+
+            {{ if not .Uploads.Groups }}
+                <p>No uploads in the time window.</p>
+            {{ else }}
+            <table class="table table-sm sortable">
+                <tr>
+                    {{ if eq .View.Key "clients" }}<th>IP</th>{{ end }}
+                    {{ if ne .View.Key "asns" }}<th>Network</th>{{ end }}
+                    <th>ASN</th>
+                    {{ if ne .View.Key "asns" }}<th>Country</th>{{ end }}
+                    {{ if ne .View.Key "clients" }}<th>Clients</th>{{ end }}
+                    <th>Bytes</th>
+                    <th>Share</th>
+                    <th>× median</th>
+                    <th>Files</th>
+                    <th>Bins</th>
+                    <th>Last upload</th>
+                    <th>Banned</th>
+                    {{ if ne .View.Key "clients" }}<th class="sorttable_nosort"></th>{{ end }}
+                </tr>
+                {{ range .Uploads.Groups }}
+                <tr{{ if ge .ShareOfBytes 10.0 }} class="table-warning"{{ end }}>
+                    {{ if eq $.View.Key "clients" }}<td><a href="/admin/ip/{{ .Key }}">{{ .Key }}</a></td>{{ end }}
+                    {{ if ne $.View.Key "asns" }}<td>{{ if .Network }}{{ .Network }}{{ else }}<span class="text-muted">Unknown</span>{{ end }}</td>{{ end }}
+                    <td>{{ if ne .ASN 0 }}AS{{ .ASN }} {{ .ASNOrganization }}{{ else }}<span class="text-muted">Unknown</span>{{ end }}</td>
+                    {{ if ne $.View.Key "asns" }}<td>{{ .Country }}</td>{{ end }}
+                    {{ if ne $.View.Key "clients" }}<td>{{ .Clients }}</td>{{ end }}
+                    <td sorttable_customkey="{{ .Bytes }}" class="fw-bold">{{ .BytesReadable }}</td>
+                    <td sorttable_customkey="{{ .ShareOfBytes }}">{{ printf "%.1f" .ShareOfBytes }}%</td>
+                    <td sorttable_customkey="{{ .MedianMultiple }}">{{ printf "%.1f" .MedianMultiple }}</td>
+                    <td>{{ .Files }}</td>
+                    <td>{{ .Bins }}</td>
+                    <td sorttable_customkey="{{ .LastUploadAt }}">{{ .LastUploadRelative }}</td>
+                    <td>{{ if .Banned }}<span class="badge bg-danger">Banned</span>{{ else }}No{{ end }}</td>
+                    {{ if eq $.View.Key "networks" }}
+                    <td>
+                        {{ if and .Network (not .Banned) }}
+                        <form method="POST" action="/admin/network-bans" onsubmit="return confirm('Ban every client in {{ .Network }}?')">
+                            <input type="hidden" name="network" value="{{ .Network }}">
+                            <button type="submit" class="btn btn-sm btn-outline-danger"><i class="fas fa-fw fa-ban"></i> Ban network</button>
+                        </form>
+                        {{ end }}
+                    </td>
+                    {{ else if eq $.View.Key "asns" }}
+                    <td>
+                        {{ if and (ne .ASN 0) (not .Banned) }}
+                        <form method="POST" action="/admin/network-bans" onsubmit="return confirm('Ban every client in AS{{ .ASN }}?')">
+                            <input type="hidden" name="asn" value="{{ .ASN }}">
+                            <button type="submit" class="btn btn-sm btn-outline-danger"><i class="fas fa-fw fa-ban"></i> Ban ASN</button>
+                        </form>
+                        {{ end }}
+                    </td>
+                    {{ end }}
+                </tr>
+                {{ end }}
+            </table>
+            <p class="text-muted small">Rows with 10% or more of the bytes uploaded in the window are highlighted. The uploads are counted from hourly totals, so a bin uploaded to in several hours is counted once for each hour. The network and ASN are the ones of the client when the hour was counted.</p>
+            {{ end }}
+        {{ else if not .Items }}
+            <p>Nothing found in the time window.</p>
+        {{ else if eq .View.Kind "files" }}
+            <table class="table table-sm sortable">
+                <tr>
+                    <th>Bin</th>
+                    <th>Filename</th>
+                    <th>Bytes</th>
+                    <th>Type</th>
+                    <th>Downloads</th>
+                    <th>Uploaded by</th>
+                    <th>Network</th>
+                    <th>ASN</th>
+                    <th>Uploaded</th>
+                    <th>Status</th>
+                </tr>
+                {{ range .Items }}
+                <tr>
+                    <td><a href="/admin/bin/{{ .BinID }}">{{ .BinID }}</a></td>
+                    <td class="text-break"><a href="/admin/file/{{ .SHA256 }}">{{ .Filename }}</a></td>
+                    <td sorttable_customkey="{{ .Bytes }}" class="fw-bold">{{ .BytesReadable }}</td>
+                    <td>{{ .Mime }}</td>
+                    <td>{{ .Downloads }}</td>
+                    <td><a href="/admin/ip/{{ .IP }}">{{ .IP }}</a></td>
+                    <td>{{ .Network }}</td>
+                    <td>{{ if ne .ASN 0 }}AS{{ .ASN }} {{ .ASNOrganization }}{{ end }}</td>
+                    <td sorttable_customkey="{{ .CreatedAt }}">{{ .CreatedAtRelative }}</td>
+                    <td>{{ if .Blocked }}<span class="badge bg-danger">Blocked</span>{{ else if not .InStorage }}<span class="badge bg-secondary">Not in storage</span>{{ end }}</td>
+                </tr>
+                {{ end }}
+            </table>
+        {{ else if eq .View.Kind "content" }}
+            <table class="table table-sm sortable">
+                <tr>
+                    <th>Content</th>
+                    <th>Example filename</th>
+                    <th>Bins</th>
+                    <th>Files</th>
+                    <th>Uploaders</th>
+                    <th>Bytes each</th>
+                    <th>Type</th>
+                    <th>Downloads</th>
+                    <th>Last upload</th>
+                    <th>Status</th>
+                </tr>
+                {{ range .Items }}
+                <tr>
+                    <td><a href="/admin/file/{{ .SHA256 }}"><code>{{ printf "%.12s" .SHA256 }}</code></a></td>
+                    <td class="text-break">{{ .ExampleFilename }}</td>
+                    <td class="fw-bold">{{ .Bins }}</td>
+                    <td>{{ .Files }}</td>
+                    <td>{{ .Clients }}</td>
+                    <td sorttable_customkey="{{ .Bytes }}">{{ .BytesReadable }}</td>
+                    <td>{{ .Mime }}</td>
+                    <td>{{ .Downloads }}</td>
+                    <td sorttable_customkey="{{ .LastUploadAt }}">{{ .LastUploadRelative }}</td>
+                    <td>{{ if .Blocked }}<span class="badge bg-danger">Blocked</span>{{ else if not .InStorage }}<span class="badge bg-secondary">Not in storage</span>{{ end }}</td>
+                </tr>
+                {{ end }}
+            </table>
+        {{ else if eq .View.Kind "bins" }}
+            <table class="table table-sm sortable">
+                <tr>
+                    <th>Bin</th>
+                    <th>Clients</th>
+                    <th>Downloads</th>
+                    <th>Files</th>
+                    <th>Bytes</th>
+                    <th>Last download</th>
+                </tr>
+                {{ range .Items }}
+                <tr>
+                    <td><a href="/admin/bin/{{ .BinID }}">{{ .BinID }}</a> <a href="/admin/log/bin/{{ .BinID }}" class="small">log</a></td>
+                    <td class="fw-bold">{{ .Clients }}</td>
+                    <td>{{ .Downloads }}</td>
+                    <td>{{ .Files }}</td>
+                    <td sorttable_customkey="{{ .Bytes }}">{{ .BytesReadable }}</td>
+                    <td sorttable_customkey="{{ .LastDownloadAt }}">{{ .LastDownloadRelative }}</td>
+                </tr>
+                {{ end }}
+            </table>
+        {{ end }}
+
+        <script src="/static/js/popper.min.js"></script>
+        <script src="/static/js/bootstrap.min.js"></script>
+    </body>
+</html>
+{{ end }}

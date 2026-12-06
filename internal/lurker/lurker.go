@@ -40,6 +40,25 @@ const (
 	// Maximum time to spend on the backfill per lurker run, so that the
 	// other lurker tasks are not delayed for long
 	backfillRunBudget = time.Minute
+
+	// How long the hourly upload totals are kept, which covers the
+	// longest time window of the outlier pages
+	uploadStatsRetention = 7 * 24 * time.Hour
+
+	// How far back the hourly upload totals are added when there are none,
+	// for instance on the first start. Counting older hours is slow, as
+	// their files are rarely in the cache of the database, so the rest of
+	// the retention is filled as time passes.
+	uploadStatsBackfill = 24 * time.Hour
+
+	// Maximum time to spend on adding hours to the hourly upload totals per
+	// lurker run, so that the other lurker tasks are not delayed for long
+	uploadStatsRunBudget = time.Minute
+
+	// Time to wait after an hour has ended before adding it to the hourly
+	// upload totals, which lets the uploads that ended during the hour be
+	// committed
+	uploadStatsDelay = 5 * time.Minute
 )
 
 // New creates a new Lurker instance
@@ -97,6 +116,7 @@ func (l *Lurker) runOnce() {
 	l.CleanClients()
 	l.CleanWorkspaceFiles()
 	l.BackfillDeletedFiles()
+	l.AddUploadStats(time.Now())
 	slog.Debug("lurker completed run", "duration_seconds", time.Since(t0).Seconds())
 }
 
@@ -257,6 +277,43 @@ func (l *Lurker) BackfillDeletedFiles() {
 		slog.Info("completed backfill of files in deleted bins", "count", l.backfillCount)
 	} else {
 		slog.Info("backfill of files in deleted bins in progress", "next_file_id", l.backfillNext, "max_file_id", l.backfillMax, "count", l.backfillCount)
+	}
+}
+
+// AddUploadStats removes the hours that are older than the retention from
+// the hourly upload totals of the outlier pages, and adds the hours that
+// have ended, oldest first. The old hours are removed first and the hours
+// are added in order, so that the totals have no gaps, also when the lurker
+// has not run for longer than the retention.
+func (l *Lurker) AddUploadStats(now time.Time) {
+	now = now.UTC()
+	oldest := now.Truncate(time.Hour).Add(-uploadStatsRetention)
+	if _, err := l.dao.Outlier().CleanUploadStats(oldest); err != nil {
+		slog.Error("unable to clean up the upload totals", "error", err)
+		return
+	}
+
+	next := now.Truncate(time.Hour).Add(-uploadStatsBackfill)
+	_, last, found, err := l.dao.Outlier().UploadStatsHours()
+	if err != nil {
+		slog.Error("unable to get the last hour of the upload totals", "error", err)
+		return
+	}
+	if found {
+		next = last.Add(time.Hour)
+	}
+
+	t0 := time.Now()
+	added := 0
+	for ; time.Since(t0) < uploadStatsRunBudget && !next.Add(time.Hour+uploadStatsDelay).After(now); next = next.Add(time.Hour) {
+		if _, err := l.dao.Outlier().AddUploadStatsHour(next); err != nil {
+			slog.Error("unable to add the upload totals of an hour", "hour", next, "error", err)
+			return
+		}
+		added++
+	}
+	if added > 0 {
+		slog.Debug("added hours to the upload totals", "count", added, "next_hour", next)
 	}
 }
 

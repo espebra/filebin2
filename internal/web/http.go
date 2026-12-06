@@ -92,6 +92,9 @@ type HTTP struct {
 	// in progress.
 	activeUploads activeUploads
 
+	// Network bans, checked on every request from a client.
+	networkBans networkBans
+
 	// Stop channel for graceful shutdown of background goroutines
 	stopChan chan struct{}
 
@@ -254,6 +257,14 @@ func (h *HTTP) Init() error {
 	// Start background updater for the database-sourced metrics
 	h.startMetricsUpdater()
 
+	// Load the network bans before serving requests, and keep them up to
+	// date with the changes made on other instances. A failed load is
+	// retried by the updater.
+	if err := h.reloadNetworkBans(); err != nil {
+		slog.Error("unable to load network bans", "error", err)
+	}
+	h.startNetworkBanUpdater()
+
 	return nil
 }
 
@@ -293,6 +304,11 @@ func (h *HTTP) initAdminRoutes() {
 	h.adminRouter.HandleFunc("/admin/file/{sha256:[0-9a-z]+}/delete", h.log(h.auth(h.deleteFileContent))).Methods("POST")
 	h.adminRouter.HandleFunc("/admin/recent/uploads.txt", h.auth(h.viewAdminRecentUploadsText)).Methods(http.MethodHead, http.MethodGet)
 	h.adminRouter.HandleFunc("/admin/recent/uploads", h.auth(h.viewAdminRecentUploads)).Methods(http.MethodHead, http.MethodGet)
+	h.adminRouter.HandleFunc("/admin/network-bans", h.auth(h.viewAdminNetworkBans)).Methods(http.MethodHead, http.MethodGet)
+	h.adminRouter.HandleFunc("/admin/network-bans", h.log(h.auth(h.banNetwork))).Methods("POST")
+	h.adminRouter.HandleFunc("/admin/network-bans/{id:[0-9]+}/unban", h.log(h.auth(h.unbanNetwork))).Methods("POST")
+	h.adminRouter.HandleFunc("/admin/outliers", h.auth(h.redirectAdminOutliers)).Methods(http.MethodHead, http.MethodGet)
+	h.adminRouter.HandleFunc("/admin/outliers/{view:"+outlierViewPattern()+"}", h.auth(h.viewAdminOutliers)).Methods(http.MethodHead, http.MethodGet)
 	h.adminRouter.HandleFunc("/admin/uploads", h.auth(h.viewAdminUploadsInProgress)).Methods(http.MethodHead, http.MethodGet)
 	h.adminRouter.HandleFunc("/admin/telemetry/upload-failures", h.auth(h.viewAdminClientUploadFailures)).Methods(http.MethodHead, http.MethodGet)
 	h.adminRouter.HandleFunc("/admin/telemetry/upload-successes", h.auth(h.viewAdminClientUploadSuccesses)).Methods(http.MethodHead, http.MethodGet)
@@ -367,6 +383,12 @@ func (h *HTTP) clientLookup(fn func(http.ResponseWriter, *http.Request)) http.Ha
 		client := ds.Client{IP: ip}
 		if err := h.geodb.Lookup(r.RemoteAddr, &client); err != nil {
 			slog.Debug("unable to look up geoip details", "remote_addr", r.RemoteAddr, "error", err)
+		}
+
+		if ban := h.networkBans.match(client.IP, client.ASN); ban != "" {
+			slog.Warn("rejecting request from banned network", "ip", client.IP, "network_ban", ban)
+			http.Error(w, "This client network has been banned.", http.StatusForbidden)
+			return
 		}
 
 		// Check for a ban and count the request in one query.

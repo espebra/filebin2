@@ -2,6 +2,7 @@ package lurker
 
 import (
 	"bufio"
+	"context"
 	sha256pkg "crypto/sha256"
 	"database/sql"
 	"encoding/json"
@@ -356,5 +357,65 @@ func TestBackfillDeletedFiles(t *testing.T) {
 	l.BackfillDeletedFiles()
 	if !l.backfillDone || l.backfillStarted {
 		t.Errorf("Was expecting the backfill to be done without starting a pass, got done=%t started=%t", l.backfillDone, l.backfillStarted)
+	}
+}
+
+// TestAddUploadStats verifies that the hours that have ended are added to
+// the hourly upload totals in order, a limited number per run.
+func TestAddUploadStats(t *testing.T) {
+	dao, s3ao, err := tearUp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tearDown(dao, s3ao)
+
+	bin := &ds.Bin{Id: "uploadstatsbin"}
+	if _, err := dao.Bin().Insert(bin); err != nil {
+		t.Fatal(err)
+	}
+	sha256 := seedContent(t, dao, s3ao, "content for the upload totals")
+	file := &ds.File{Bin: bin.Id, Filename: "file.txt", SHA256: sha256, Bytes: 29, IP: "192.0.2.1"}
+	if _, err := dao.File().Insert(file); err != nil {
+		t.Fatal(err)
+	}
+
+	// Pretend that the lurker runs two hours from now, so that the hour of
+	// the upload has ended
+	now := time.Now().UTC().Add(2 * time.Hour)
+	l := newTestLurker(&dao, &s3ao)
+
+	// An hour from before the retention, as if the lurker had not run for
+	// long, is removed before the hours are added, so that it leaves no gap
+	stale := now.Truncate(time.Hour).Add(-uploadStatsRetention - time.Hour)
+	if _, err := dao.Outlier().AddUploadStatsHour(stale); err != nil {
+		t.Fatal(err)
+	}
+
+	// The first run adds the hours of the last day, up to the last hour
+	// that ended more than the delay ago
+	l.AddUploadStats(now)
+	first, last, found, err := dao.Outlier().UploadStatsHours()
+	if err != nil || !found {
+		t.Fatalf("Expected hours to be added, got %t and %v", found, err)
+	}
+	if want := now.Add(-time.Hour - uploadStatsDelay).Truncate(time.Hour); !last.Equal(want) {
+		t.Errorf("Expected the last hour to be %s, got %s", want, last)
+	}
+	if want := now.Truncate(time.Hour).Add(-uploadStatsBackfill); !first.Equal(want) {
+		t.Errorf("Expected the first hour to be %s, got %s", want, first)
+	}
+
+	// A later run continues where the previous one ended
+	l.AddUploadStats(now.Add(time.Hour))
+	if _, next, _, _ := dao.Outlier().UploadStatsHours(); !next.Equal(last.Add(time.Hour)) {
+		t.Errorf("Expected the next run to add %s, got %s", last.Add(time.Hour), next)
+	}
+
+	report, err := dao.Outlier().UploadsBy(context.Background(), dbl.OutlierGroupIP, now.Add(-3*time.Hour), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Groups) != 1 || report.Groups[0].Key != "192.0.2.1" || report.Bytes != 29 {
+		t.Errorf("Expected the upload to be counted once, got %+v", report)
 	}
 }

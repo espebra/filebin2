@@ -42,6 +42,15 @@
                         {{ end }}
                     </dd>
 
+                    <dt class="col-sm-4">Network ban</dt>
+                    <dd class="col-sm-8">
+                        {{ if .NetworkBan }}
+                            <i class="fas fa-fw fa-ban text-danger"></i> Covered by the ban of <a href="/admin/network-bans"><code>{{ .NetworkBan }}</code></a>
+                        {{ else }}
+                            <i class="fas fa-fw fa-check-circle text-success"></i> No
+                        {{ end }}
+                    </dd>
+
                     {{ if .Found }}
                         <dt class="col-sm-4">Requests</dt>
                         <dd class="col-sm-8">{{ .Client.Requests }}</dd>
@@ -123,6 +132,22 @@
                         <button type="button" class="btn btn-danger" data-bs-toggle="modal" data-bs-target="#confirmBanIP"><i class="fas fa-fw fa-user-slash"></i> Ban</button>
                         <small class="text-muted d-block mt-1">Reject uploads and downloads from this IP address.</small>
                     </div>
+                {{ end }}
+                {{ if not .NetworkBan }}
+                    {{ if .Network }}
+                    <form method="POST" action="/admin/network-bans" class="mb-3" onsubmit="return confirm('Ban every client in {{ .Network }}?')">
+                        <input type="hidden" name="network" value="{{ .Network }}">
+                        <button type="submit" class="btn btn-outline-danger"><i class="fas fa-fw fa-ban"></i> Ban network {{ .Network }}</button>
+                        <small class="text-muted d-block mt-1">Reject uploads and downloads from every IP address in the network of this client.</small>
+                    </form>
+                    {{ end }}
+                    {{ if ne .ASN 0 }}
+                    <form method="POST" action="/admin/network-bans" class="mb-3" onsubmit="return confirm('Ban every client in AS{{ .ASN }}?')">
+                        <input type="hidden" name="asn" value="{{ .ASN }}">
+                        <button type="submit" class="btn btn-outline-danger"><i class="fas fa-fw fa-ban"></i> Ban AS{{ .ASN }}</button>
+                        <small class="text-muted d-block mt-1">Reject uploads and downloads from every IP address in the autonomous system of this client.</small>
+                    </form>
+                    {{ end }}
                 {{ end }}
             </div>
         </div>

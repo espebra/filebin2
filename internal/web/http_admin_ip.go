@@ -36,6 +36,11 @@ func (h *HTTP) viewAdminIP(w http.ResponseWriter, r *http.Request) {
 		Client ds.Client `json:"client"`
 		GeoIP  ds.Client `json:"geoip"`
 		Own    bool      `json:"-"`
+		// The network and the autonomous system of the client, and the
+		// network ban that covers it, if any.
+		Network    string `json:"network"`
+		ASN        int    `json:"asn"`
+		NetworkBan string `json:"network_ban"`
 	}
 	var data Data
 	data.IP = ip
@@ -58,6 +63,12 @@ func (h *HTTP) viewAdminIP(w http.ResponseWriter, r *http.Request) {
 			slog.Debug("unable to look up geoip details", "ip", ip, "error", err)
 		}
 	}
+
+	data.Network, data.ASN = data.GeoIP.Network, data.GeoIP.ASN
+	if data.Network == "" {
+		data.Network, data.ASN = client.Network, client.ASN
+	}
+	data.NetworkBan = h.networkBans.match(ip, data.ASN)
 
 	if r.Header.Get("accept") == "application/json" {
 		w.Header().Set("Content-Type", "application/json")
